@@ -21,7 +21,11 @@ def get_allowed_origins() -> list[str]:
     """Return allowed CORS origins from FRONTEND_ORIGIN (narrowly configured)."""
     raw_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").strip()
     base_origins = (
-        [origin.strip() for origin in raw_origin.split(",") if origin.strip()]
+        [
+            origin.strip().rstrip("/")
+            for origin in raw_origin.split(",")
+            if origin.strip().rstrip("/")
+        ]
         if raw_origin
         else ["http://localhost:3000"]
     )

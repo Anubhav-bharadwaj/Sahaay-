@@ -13,7 +13,13 @@ from google.genai import errors as genai_errors
 
 from app.db.repository import IncidentRepository, get_repository
 from app.main import app
-from app.services.gemini_service import GeminiService, get_gemini_service
+from app.schemas.incident import IncidentAnalysis, SituationBriefOutput
+from app.services.gemini_service import (
+    GeminiService,
+    _simplify_schema_for_gemini,
+    get_gemini_service,
+    strip_markdown_json_fences,
+)
 
 
 @dataclass
@@ -294,3 +300,14 @@ async def test_analyze_schema_fallback_when_model_rejects_response_schema() -> N
 
     assert response.status_code == 200
     assert attempt["count"] == 2
+
+
+def test_simplify_schema_preserves_title_field_and_strips_prose_around_json() -> None:
+    brief_schema = _simplify_schema_for_gemini(SituationBriefOutput.model_json_schema())
+    assert "title" in brief_schema["properties"]
+    assert "additionalProperties" not in brief_schema
+    incident_schema = _simplify_schema_for_gemini(IncidentAnalysis.model_json_schema())
+    assert "additionalProperties" not in incident_schema
+
+    wrapped = 'Sure, here is the JSON:\n{"incident_type": "other"}\nHope this helps.'
+    assert strip_markdown_json_fences(wrapped) == '{"incident_type": "other"}'

@@ -12,7 +12,7 @@ import pytest
 from google.genai import errors as genai_errors
 
 from app.db.repository import IncidentRepository, get_repository
-from app.main import app
+from app.main import app, get_allowed_origins
 from app.services.context_service import ContextService, get_context_service
 from app.services.gemini_service import GeminiService, get_gemini_service
 
@@ -216,6 +216,15 @@ async def test_api_errors_never_leak_secrets_and_include_security_headers(
     assert resp.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
     assert cors_resp.headers.get("access-control-allow-origin") != "https://untrusted.example.com"
     assert loopback_cors.headers.get("access-control-allow-origin") == "http://127.0.0.1:3000"
+
+
+def test_allowed_origins_strips_trailing_slashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FRONTEND_ORIGIN", "https://sahaay-ai-24.vercel.app/, http://localhost:3000/")
+    origins = get_allowed_origins()
+    assert "https://sahaay-ai-24.vercel.app" in origins
+    assert "https://sahaay-ai-24.vercel.app/" not in origins
+    assert "http://localhost:3000" in origins
+    assert "http://127.0.0.1:3000" in origins
 
 
 def test_no_backend_secret_names_or_keys_in_frontend_source() -> None:

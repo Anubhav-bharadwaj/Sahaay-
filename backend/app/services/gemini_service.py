@@ -125,8 +125,39 @@ Return JSON with:
 Do not make up coordinates, names, casualty counts, diagnoses, weather, traffic or external verification."""
 
 
+GEMINI_SCHEMA_DROP_KEYS = frozenset(
+    {
+        "additionalProperties",
+        "maxLength",
+        "minLength",
+        "maxItems",
+        "minItems",
+        "minimum",
+        "maximum",
+        "default",
+        "title",
+        "description",
+    }
+)
+
+
+def _simplify_schema_for_gemini(node: Any, *, parent_key: str | None = None) -> Any:
+    """Strip JSON Schema keys rejected by Gemini while preserving property names."""
+    if isinstance(node, dict):
+        if parent_key == "properties":
+            return {k: _simplify_schema_for_gemini(v) for k, v in node.items()}
+        return {
+            k: _simplify_schema_for_gemini(v, parent_key=k)
+            for k, v in node.items()
+            if k not in GEMINI_SCHEMA_DROP_KEYS
+        }
+    if isinstance(node, list):
+        return [_simplify_schema_for_gemini(item) for item in node]
+    return node
+
+
 def strip_markdown_json_fences(raw_text: str) -> str:
-    """Remove optional ```json ... ``` fences if a model emits them despite JSON mode."""
+    """Remove optional ```json ... ``` fences or leading/trailing prose around a JSON object."""
     stripped = raw_text.strip()
     fence_match = re.match(
         r"^```(?:json)?\s*\n?(.*?)\n?```\s*$",
@@ -135,6 +166,11 @@ def strip_markdown_json_fences(raw_text: str) -> str:
     )
     if fence_match:
         return fence_match.group(1).strip()
+    if not stripped.startswith("{"):
+        first_brace = stripped.find("{")
+        last_brace = stripped.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            return stripped[first_brace : last_brace + 1].strip()
     return stripped
 
 
@@ -221,7 +257,9 @@ class GeminiService:
             "http_options": genai_types.HttpOptions(timeout=GEMINI_TIMEOUT_MS),
         }
         if response_schema is not None:
-            config_kwargs["response_schema"] = response_schema
+            config_kwargs["response_json_schema"] = _simplify_schema_for_gemini(
+                response_schema.model_json_schema()
+            )
 
         config = genai_types.GenerateContentConfig(**config_kwargs)
         return client.models.generate_content(
