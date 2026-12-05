@@ -1,164 +1,300 @@
-# SAHAAY AI
+<div align="center">
 
-> **From scattered reports to coordinated action.**
+#  SAHAAY AI
 
-SAHAAY AI is a Gemini-powered civic incident-intelligence prototype built for PromptWars. It bridges human intent and structured coordination by turning messy, plain-language incident descriptions (and optional photos) into schema-validated reports that clearly separate **what was reported**, **what AI inferred**, **what was externally checked**, **what remains unknown**, and **what safe next steps** may be appropriate.
+### From scattered reports to coordinated action.
 
-> **Safety & Privacy Disclaimer:** SAHAAY AI is an informational prototype. It does not dispatch responders, contact authorities, diagnose medical conditions, prescribe treatment, or replace emergency services. For immediate danger in India, dial **112** (or your local emergency number). Uploaded images are analyzed in memory and are not permanently retained on disk; do not enter sensitive personal details unnecessarily.
+A Gemini-powered **civic incident-intelligence** prototype that turns messy, plain-language reports (and optional photos) into structured, schema-validated dossiers, with a clear line between *what was reported*, *what AI inferred*, *what was externally checked*, and *what is still unknown*.
 
----
+![Next.js](https://img.shields.io/badge/Next.js_15-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Tailwind](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Python](https://img.shields.io/badge/Python_3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Gemini](https://img.shields.io/badge/Google_Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite_WAL-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
 
-## Core Capabilities Implemented
+</div>
 
-- **Landing Experience (`/`):** Dark Command overview with live backend status badge (`LIVE`), interactive 4-stage `"How it works"` pipeline inspector, interactive Before & After provenance trace comparison, 6-module Feature Showcase, and one-click sample scenario launchers (`?sample=flood`, `?sample=branch`).
-- **Plain-Language Intake & Live Pipeline Visualizer (`/report`):** Multiline `"What happened?"` form, optional locality/landmark input with privacy warning, drag-and-drop optional photo upload (JPEG/PNG/WebP up to 5 MB), client + server validation, duplicate-submit protection, and an animated 5-stage AI analysis visualizer while awaiting `/api/incidents/analyze`.
-- **Server-Side Gemini Extraction + Pydantic Validation (`POST /api/incidents/analyze`):** Uses `google-genai` offloaded cleanly via `run_in_threadpool` with constrained JSON output, Markdown-fence stripping, strict Pydantic enums/bounds (`IncidentAnalysis`), prompt-injection fencing (`UNTRUSTED DATA`), and post-parse safety invariants (`location.confirmed=false`, `is_official_classification=false`, `requires_human_action=true`).
-- **Structured Incident Dossier (`/incidents/[id]`):** Separates summary, AI priority suggestion (with rationale), reported facts, AI interpretations (with confidence), external weather/location context, missing-information gaps, persistent interactive action checklist (`PATCH /api/incidents/{id}/actions/{action_id}`), follow-up update revisions (`POST /api/incidents/{id}/followup`), workflow status (`PATCH /api/incidents/{id}/status`), Markdown export, and nearby Overpass directory (`GET /api/incidents/{id}/nearby`).
-- **Real-Only Geocoded Incident Map (`/map`):** Interactive Leaflet/OpenStreetMap view that strictly plots incidents with resolved coordinates (`PLOTTED`) while isolating vague/unresolved localities into an `Unconfirmed / Unmapped` queue with direct refinement links — never inventing map pins.
-- **Multi-Incident Situation Brief (`/brief`):** Synthesizes 2–10 saved incident reports (`POST /api/incidents/brief`) into a structured, Markdown-exportable coordinator brief.
-- **Incident History & Filtering (`/incidents`):** SQLite persistence (`backend/data/sahaay.db`, WAL mode) with stored metrics (`total_reports`, `high_priority_suggestions`, `awaiting_review`), search/category/urgency/verification/status filters, and bulk brief selection.
-- **Honest Weather & Nearby Facilities Context (`ContextService`):** Queries OpenWeatherMap Geocoding + Weather API **only** when `WEATHER_API_KEY` is configured and the locality is specific; otherwise preserves `"Not checked"` or `"Unavailable"`. Queries OpenStreetMap Overpass API for real hospitals, clinics, police, and fire stations around resolved coordinates.
-- **System Readiness View (`/system` & `GET /api/system/status`):** Displays non-secret configuration readiness for Gemini, Weather API, and SQLite persistence.
-
-### Intentionally Out of Scope
-- Audio upload / voice transcription (no dead audio controls rendered).
-- User authentication / RBAC and real emergency dispatch or automated SMS/call alerts.
+> [!WARNING]
+> **Safety & privacy disclaimer.** SAHAAY AI is an informational prototype. It does **not** dispatch responders, contact authorities, diagnose medical conditions, prescribe treatment, or replace emergency services. In immediate danger in India, dial **112** (or your local emergency number). Uploaded images are analyzed in memory and never written to disk. Avoid entering sensitive personal details.
 
 ---
 
-## Security, Efficiency & Accessibility Highlights
+## 📑 Table of Contents
 
-- **Security:** API keys (`GEMINI_API_KEY`, `WEATHER_API_KEY`) live strictly server-side; untrusted user text and image descriptions are fenced inside `UNTRUSTED DATA` blocks; post-parse safety invariants block prompt-injection attempts from forging verified/official fields; upload validation checks extension, MIME type, 5 MB cap, and image magic bytes in memory with sanitized filenames; FastAPI enforces narrow CORS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and safe HTTP(S) external link checks in UI.
-- **Efficiency:** Blocking Gemini and OpenWeatherMap HTTP calls are offloaded with `run_in_threadpool` so the FastAPI event loop stays responsive; SQLite uses WAL journal mode, `busy_timeout = 5000`, indexed timestamps (`idx_incidents_created_at`), and explicit connection closing; external HTTP calls have strict timeouts (`5–6s`, `25s` Gemini timeout).
-- **Accessibility:** Keyboard `"Skip to main content"` link, semantic landmarks (`header`, `main`, `section`, `footer`), `role="status"` / `aria-live="polite"` live regions, visible focus rings, `prefers-reduced-motion` support, icon+text status badges, and WCAG AA contrast.
+- [Why SAHAAY AI?](#-why-sahaay-ai)
+- [Features](#-features)
+- [How It Works](#-how-it-works)
+- [Tech Stack](#-tech-stack)
+- [Project Structure](#-project-structure)
+- [API Reference](#-api-reference)
+- [Data Model](#-data-model)
+- [Getting Started](#-getting-started)
+- [Environment Variables](#-environment-variables)
+- [Testing](#-testing)
+- [Deployment](#-deployment)
+- [Security, Efficiency & Accessibility](#-security-efficiency--accessibility)
+- [Scope & Known Limitations](#-scope--known-limitations)
 
 ---
 
-## Architecture & Repository Structure
+## 💡 Why SAHAAY AI?
 
-`Browser -> Next.js UI (frontend/) -> FastAPI API (backend/) -> Input/Upload Validation -> Gemini API (google-genai) -> Pydantic Validation -> Optional Weather/OSM Context -> SQLite (WAL) -> Structured UI`
+During floods, road accidents, fires, or infrastructure failures, information arrives as scattered, unstructured messages. Coordinators then have to separate fact from guesswork by hand.
+
+SAHAAY AI structures that input *honestly*:
+
+| Layer | Meaning |
+|---|---|
+| 🗣️ **Reported** | Facts the person explicitly stated |
+| 🤖 **Inferred** | Cautious AI interpretations, each with a confidence level |
+| ✅ **Externally checked** | Only what a real external source (weather, geocoding) confirmed |
+| ❓ **Unknown** | Missing information flagged as follow-up questions |
+| 🧭 **Next steps** | Concise, non-destructive, safety-oriented suggestions |
+
+The AI is never allowed to mark something as *verified*, *official*, or *confirmed* on its own (see [Security](#-security-efficiency--accessibility)).
+
+---
+
+## ✨ Features
+
+| Route | What it does |
+|---|---|
+| **`/`** Landing | Live backend status badge, an interactive 4-stage "How it works" inspector, a Before/After provenance comparison, a 6-module feature showcase, and one-click samples (`?sample=flood`, `?sample=branch`) |
+| **`/report`** Intake | Multiline "What happened?" form, optional locality field, optional drag-and-drop photo (JPEG/PNG/WebP, ≤ 5 MB), client and server validation, duplicate-submit protection, and an animated 5-stage analysis visualizer |
+| **`/incidents/[id]`** Dossier | Summary, AI priority suggestion with rationale, reported facts, AI interpretations with confidence, weather/location context, missing-info gaps, persistent action checklist, follow-up revisions, workflow status, Markdown export, and nearby facilities |
+| **`/incidents`** History | Stored metrics (`total_reports`, `high_priority_suggestions`, `awaiting_review`), search, filters (category, urgency, verification, status), and bulk selection for briefs |
+| **`/map`** Map | Leaflet/OpenStreetMap view that plots **only incidents with resolved coordinates**; vague localities go to an *Unconfirmed / Unmapped* queue with refinement links. No invented pins |
+| **`/brief`** Situation brief | Synthesizes 2–10 saved incidents into a structured, Markdown-exportable coordinator brief |
+| **`/system`** Readiness | Non-secret readiness view for Gemini, the Weather API, and SQLite persistence |
+
+**Honest context enrichment.** OpenWeatherMap is queried *only* when `WEATHER_API_KEY` is set and the locality is specific. Otherwise the UI shows `Not checked` or `Unavailable`. Nearby hospitals, clinics, police, and fire stations come from the OpenStreetMap **Overpass API**.
+
+---
+
+## 🔄 How It Works
+
+```mermaid
+flowchart LR
+    A[Browser<br/>Next.js UI] -->|multipart form| B[FastAPI<br/>/api/incidents/analyze]
+    B --> C[Input & upload<br/>validation]
+    C --> D[Gemini<br/>google-genai]
+    D --> E[Pydantic schema<br/>validation + safety invariants]
+    E --> F[Optional context<br/>Weather + Overpass]
+    F --> G[(SQLite<br/>WAL)]
+    G --> H[Structured<br/>dossier UI]
+```
+
+1. **Validate.** Text length bounds, optional location, and image extension, MIME type, size cap, and magic bytes (checked in memory).
+2. **Extract.** Gemini returns constrained JSON from fenced, *untrusted* user data. The call runs through `run_in_threadpool` with a 25 s timeout.
+3. **Enforce.** Pydantic enums and bounds validate the output. Post-parse invariants force `location.confirmed=false`, `is_official_classification=false`, and `requires_human_action=true`.
+4. **Enrich.** Weather and geocoding are looked up only for specific localities and only when a key is configured.
+5. **Persist and present.** The incident is stored in SQLite and rendered as a dossier with evidence, revisions, and action items.
+
+---
+
+## 🧰 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Leaflet, lucide-react |
+| **Backend** | FastAPI, Uvicorn, Pydantic v2, pydantic-settings, python-multipart, httpx |
+| **AI** | Google Gemini via `google-genai` (default model `gemini-2.5-flash`) |
+| **Data** | SQLite in WAL mode with a repository layer |
+| **External context** | OpenWeatherMap (geocoding and weather), OpenStreetMap Overpass |
+| **Testing** | pytest (backend), Node's native test runner (frontend) |
+| **Deploy** | Vercel (frontend), Render / Railway / Docker (backend) |
+
+---
+
+## 🗂️ Project Structure
 
 ```text
-PromptWars_UDTech/
+Sahaay-/
 ├── frontend/
 │   ├── app/
-│   │   ├── globals.css
-│   │   ├── layout.tsx                  # Global shell, skip link, 112 disclaimer, nav & footer
-│   │   ├── page.tsx                    # Landing page (Hero, How It Works, Before/After, Showcase)
-│   │   ├── report/page.tsx             # Report submission route (?sample=flood|branch)
+│   │   ├── layout.tsx                 # Shell: skip link, 112 disclaimer, nav, footer
+│   │   ├── page.tsx                   # Landing page
+│   │   ├── report/page.tsx            # Report submission (?sample=flood|branch)
 │   │   ├── incidents/
-│   │   │   ├── page.tsx                # Incident history, filters & stored metrics dashboard
-│   │   │   └── [id]/page.tsx           # Structured dossier, follow-up, nearby & checklist
-│   │   ├── map/page.tsx                # Real-coordinates-only Leaflet explorer
-│   │   ├── brief/page.tsx              # Multi-incident coordinator situation brief
-│   │   └── system/page.tsx             # Integration & persistence readiness status
-│   ├── components/
-│   │   ├── action-checklist.tsx
-│   │   ├── analysis-pipeline-visualizer.tsx
-│   │   ├── api-health-badge.tsx
-│   │   ├── followup-panel.tsx
-│   │   ├── incident-detail-view.tsx
-│   │   ├── incident-map-explorer.tsx
-│   │   ├── incident-summary.tsx
-│   │   ├── incidents-dashboard.tsx
-│   │   ├── landing-before-after.tsx
-│   │   ├── landing-how-it-works.tsx
-│   │   ├── leaflet-map-inner.tsx
-│   │   ├── leaflet-map.tsx
-│   │   ├── location-match-control.tsx
-│   │   ├── nearby-facilities-panel.tsx
-│   │   ├── report-form.tsx
-│   │   ├── situation-brief-builder.tsx
-│   │   ├── status-badge.tsx
-│   │   ├── system-status-view.tsx
-│   │   └── workflow-status-control.tsx
+│   │   │   ├── page.tsx               # History, filters, metrics
+│   │   │   └── [id]/page.tsx          # Dossier, follow-up, nearby, checklist
+│   │   ├── map/page.tsx               # Real-coordinates-only map explorer
+│   │   ├── brief/page.tsx             # Multi-incident situation brief
+│   │   └── system/page.tsx            # Integration readiness
+│   ├── components/                    # 19 UI components (forms, map, checklist, badges, ...)
 │   ├── lib/
-│   │   ├── api.ts
-│   │   ├── samples.ts
-│   │   └── types.ts
-│   ├── tests/
-│   │   └── frontend.test.mts            # Node native unit & security-hygiene tests
-│   ├── .env.example
-│   ├── next.config.ts
-│   ├── package.json
-│   ├── postcss.config.mjs
-│   └── tsconfig.json
+│   │   ├── api.ts                     # Typed API client
+│   │   ├── samples.ts                 # Sample scenarios
+│   │   └── types.ts                   # Shared TypeScript types
+│   ├── tests/frontend.test.mts        # Unit + security-hygiene tests
+│   └── .env.example
 ├── backend/
 │   ├── app/
-│   │   ├── db/repository.py            # SQLite schema (WAL) & CRUD repository
+│   │   ├── main.py                    # App, CORS, security headers, /health
 │   │   ├── routes/
-│   │   │   ├── incidents.py            # /api/incidents/* endpoints
-│   │   │   └── system.py               # /api/system/status endpoint
-│   │   ├── schemas/incident.py         # Strict Pydantic models & enums
+│   │   │   ├── incidents.py           # /api/incidents/*
+│   │   │   └── system.py              # /api/system/status
+│   │   ├── schemas/incident.py        # Strict Pydantic models & enums
 │   │   ├── services/
-│   │   │   ├── context_service.py      # OpenWeatherMap + Overpass & vague-location guard
-│   │   │   └── gemini_service.py       # Server-side Gemini extraction & safety invariants
-│   │   └── main.py                     # FastAPI app, narrow CORS, security headers, /health
-│   ├── tests/
-│   │   ├── test_context_service.py
-│   │   ├── test_extensions.py
-│   │   ├── test_hardening.py
-│   │   ├── test_health.py
-│   │   ├── test_incidents_analyze.py
-│   │   ├── test_incidents_image.py
-│   │   └── test_incidents_persistence.py
-│   ├── .env.example
-│   ├── Dockerfile
-│   ├── Procfile
-│   └── requirements.txt
-├── render.yaml
-├── .gitignore
+│   │   │   ├── gemini_service.py      # Extraction + safety invariants
+│   │   │   └── context_service.py     # Weather, Overpass, vague-location guard
+│   │   └── db/repository.py           # SQLite schema (WAL) & CRUD
+│   ├── tests/                         # 7 pytest modules
+│   ├── Dockerfile · Procfile · requirements.txt · .env.example
+├── render.yaml                        # Render blueprint for the backend
 └── README.md
 ```
 
 ---
 
-## Environment Variables
+## 🔌 API Reference
 
-Never commit real secret values. Copy `.env.example` to `.env` (backend) and `.env.local` (frontend).
+Interactive docs are available at `http://localhost:8000/docs` when the backend is running.
 
-### Backend (`backend/.env.example`)
-- `GEMINI_API_KEY` — Server-side Google Gemini API key (**required for live AI analysis**)
-- `GEMINI_MODEL` — Gemini model ID (default: `gemini-2.5-flash`)
-- `DATABASE_URL` — Optional SQLite path (`sqlite:///...`); defaults to `backend/data/sahaay.db`
-- `WEATHER_API_KEY` — Optional OpenWeatherMap API key for real weather & geocoding lookup
-- `FRONTEND_ORIGIN` — Allowed CORS origin(s) for the deployed frontend (default: `http://localhost:3000`)
-
-### Frontend (`frontend/.env.example`)
-- `NEXT_PUBLIC_API_BASE_URL` — Public backend API base URL (default: `http://localhost:8000`)
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Deployment health check |
+| `GET` | `/api/system/status` | Non-secret integration readiness |
+| `POST` | `/api/incidents/analyze` | Analyze a report (multipart: `text`, `location_text`, `image`) and persist it |
+| `GET` | `/api/incidents` | List incidents with metrics and filters |
+| `GET` | `/api/incidents/{id}` | Full incident dossier |
+| `POST` | `/api/incidents/{id}/followup` | Add a follow-up update (creates a revision) |
+| `PATCH` | `/api/incidents/{id}/status` | Update workflow status |
+| `PATCH` | `/api/incidents/{id}/actions/{action_id}` | Toggle an action checklist item |
+| `PATCH` | `/api/incidents/{id}/location` | Update or confirm location |
+| `GET` | `/api/incidents/{id}/nearby` | Nearby hospitals, clinics, police, fire stations |
+| `POST` | `/api/incidents/brief` | Generate a situation brief from 2–10 incidents |
 
 ---
 
-## Local Setup & Verification Commands
+## 🧱 Data Model
 
-### Backend
-```powershell
-cd backend
-uv venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+Key enums defined in `backend/app/schemas/incident.py`:
+
+| Enum | Values |
+|---|---|
+| `IncidentType` | `flood` · `road_accident` · `fire` · `medical_concern` · `infrastructure` · `other` · `unknown` |
+| `UrgencyLevel` | `high` · `medium` · `low` · `unknown` |
+| `ConfidenceLevel` | `high` · `medium` · `low` |
+| `VerificationStatus` | `not_checked` · `externally_checked` · `unavailable` |
+| `WorkflowStatus` | `new` · `under_review` · `action_noted` · `resolved` |
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+- Python 3.13+ and Node.js 20+
+- A [Google Gemini API key](https://aistudio.google.com/) (required for live analysis)
+- *(Optional)* an [OpenWeatherMap](https://openweathermap.org/api) key
+
+### 1. Clone
+```bash
+git clone https://github.com/Anubhav-bharadwaj/Sahaay-.git
+cd Sahaay-
 ```
 
-Run all 34 backend tests:
-```powershell
+### 2. Backend
+```bash
 cd backend
-.\.venv\Scripts\python.exe -m pytest -v
+python -m venv .venv
+source .venv/bin/activate          # Windows: .\.venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # then add your GEMINI_API_KEY
+uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend
-```powershell
+### 3. Frontend
+```bash
 cd frontend
 npm install
-npm test
-npm run typecheck
-npm run build
+cp .env.example .env.local
 npm run dev
 ```
 
+Open **http://localhost:3000**. Then try the samples at `/report?sample=flood` or `/report?sample=branch`.
+
 ---
 
-## Deployment Notes
+## 🔐 Environment Variables
 
-- **Frontend (Vercel):** Set Root Directory to `frontend`, Framework Preset `Next.js`, and configure `NEXT_PUBLIC_API_BASE_URL` to your deployed backend URL.
-- **Backend (Render / Railway / Docker):** Use [render.yaml](render.yaml), [backend/Procfile](backend/Procfile), or [backend/Dockerfile](backend/Dockerfile). Configure `GEMINI_API_KEY`, `GEMINI_MODEL`, `FRONTEND_ORIGIN`, and optional `WEATHER_API_KEY`.
-- **Known Limitations:** Default SQLite persistence resets on ephemeral container hosts unless backed by a persistent disk volume or external database; uploaded images are analyzed in RAM and not retained on disk.
+> Never commit real secrets. `.env` and `.env.local` are git-ignored.
+
+**Backend** (`backend/.env`)
+
+| Variable | Required | Description |
+|---|:---:|---|
+| `GEMINI_API_KEY` | ✅ | Server-side Gemini key |
+| `GEMINI_MODEL` | ➖ | Model ID (default `gemini-2.5-flash`) |
+| `DATABASE_URL` | ➖ | SQLite path (`sqlite:///...`); defaults to `backend/data/sahaay.db` |
+| `WEATHER_API_KEY` | ➖ | Enables real weather and geocoding lookups |
+| `FRONTEND_ORIGIN` | ➖ | Allowed CORS origin(s) (default `http://localhost:3000`) |
+
+**Frontend** (`frontend/.env.local`)
+
+| Variable | Description |
+|---|---|
+| `NEXT_PUBLIC_API_BASE_URL` | Backend base URL (default `http://localhost:8000`) |
+
+---
+
+## 🧪 Testing
+
+```bash
+# Backend: analyze, image upload, persistence, hardening, context service, health
+cd backend && python -m pytest -v
+
+# Frontend: unit + security-hygiene tests, type-check, production build
+cd frontend
+npm test
+npm run typecheck
+npm run build
+```
+
+---
+
+## ☁️ Deployment
+
+| Target | Setup |
+|---|---|
+| **Frontend → Vercel** | Root Directory `frontend`, preset *Next.js*, set `NEXT_PUBLIC_API_BASE_URL` to the deployed backend |
+| **Backend → Render** | Use [`render.yaml`](render.yaml) (health check `/health`); set `GEMINI_API_KEY`, `FRONTEND_ORIGIN`, and optionally `WEATHER_API_KEY` and `DATABASE_URL` |
+| **Backend → Docker / Railway** | Use [`backend/Dockerfile`](backend/Dockerfile) (Python 3.13-slim) or [`backend/Procfile`](backend/Procfile) |
+
+---
+
+## 🛡️ Security, Efficiency & Accessibility
+
+**Security**
+- API keys stay server-side; the browser never sees them.
+- User text and image-derived content are fenced as `UNTRUSTED DATA`, and post-parse invariants block prompt-injection attempts from forging verified or official fields.
+- Upload checks cover extension, MIME type, 5 MB cap, magic bytes, and sanitized filenames.
+- Narrow CORS (`GET/POST/PATCH/OPTIONS`, no credentials), plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy`.
+- A global exception handler never leaks tracebacks.
+
+**Efficiency**
+- Blocking Gemini and weather calls are offloaded with `run_in_threadpool`.
+- SQLite runs in WAL mode with `busy_timeout = 5000` and an indexed `created_at`.
+- Strict timeouts: 5 s weather, 6 s Overpass, 25 s Gemini.
+
+**Accessibility**
+- Skip-to-content link and semantic landmarks.
+- `role="status"` / `aria-live="polite"` regions and visible focus rings.
+- `prefers-reduced-motion` support and icon-plus-text status badges.
+
+---
+
+## 📌 Scope & Known Limitations
+
+**Intentionally out of scope:** audio and voice input, authentication / RBAC, and real emergency dispatch or automated SMS/call alerts.
+
+**Known limitations:**
+- SQLite resets on ephemeral container hosts unless a persistent disk or external database is attached.
+- Uploaded images are analyzed in RAM only and are not retained.
+- AI output is a suggestion, and a human must always review it before any action.
+
+---
+
