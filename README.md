@@ -124,12 +124,13 @@ Sahaay-/
 │   │   ├── map/page.tsx               # Real-coordinates-only map explorer
 │   │   ├── brief/page.tsx             # Multi-incident situation brief
 │   │   └── system/page.tsx            # Integration readiness
-│   ├── components/                    # 19 UI components (forms, map, checklist, badges, ...)
+│   ├── components/                    # 20 modular UI components (forms, dropzone, map, checklist, ...)
 │   ├── lib/
-│   │   ├── api.ts                     # Typed API client
+│   │   ├── api.ts                     # Typed API client with shared requestJson helper
+│   │   ├── comparison-data.ts         # Before/After comparison fixtures
 │   │   ├── samples.ts                 # Sample scenarios
 │   │   └── types.ts                   # Shared TypeScript types
-│   ├── tests/frontend.test.mts        # Unit + security-hygiene tests
+│   ├── tests/frontend.test.ts         # Unit + security-hygiene tests
 │   └── .env.example
 ├── backend/
 │   ├── app/
@@ -139,9 +140,14 @@ Sahaay-/
 │   │   │   └── system.py              # /api/system/status
 │   │   ├── schemas/incident.py        # Strict Pydantic models & enums
 │   │   ├── services/
-│   │   │   ├── gemini_service.py      # Extraction + safety invariants
-│   │   │   └── context_service.py     # Weather, Overpass, vague-location guard
-│   │   └── db/repository.py           # SQLite schema (WAL) & CRUD
+│   │   │   ├── gemini_service.py      # Constrained JSON extraction + safety invariants
+│   │   │   ├── context_service.py     # Pooled HTTP + TTL cache + weather + Overpass/Photon
+│   │   │   ├── geo_utils.py           # Vague-location guard, haversine, TTL cache
+│   │   │   └── upload_validation.py   # In-memory image MIME/magic-byte validation
+│   │   └── db/
+│   │       ├── schema.py              # SQLite DDL & coordinate-column migration
+│   │       ├── mappers.py             # SQLite row-to-Pydantic hydrators
+│   │       └── repository.py          # SQLite WAL CRUD & single-connection updates
 │   ├── tests/                         # 7 pytest modules
 │   ├── Dockerfile · Procfile · requirements.txt · .env.example
 ├── render.yaml                        # Render blueprint for the backend
@@ -247,9 +253,10 @@ Open **http://localhost:3000**. Then try the samples at `/report?sample=flood` o
 # Backend: analyze, image upload, persistence, hardening, context service, health
 cd backend && python -m pytest -v
 
-# Frontend: unit + security-hygiene tests, type-check, production build
+# Frontend: unit + security-hygiene tests, ESLint, type-check, production build
 cd frontend
 npm test
+npm run lint
 npm run typecheck
 npm run build
 ```
@@ -276,9 +283,10 @@ npm run build
 - A global exception handler never leaks tracebacks.
 
 **Efficiency**
-- Blocking Gemini and weather calls are offloaded with `run_in_threadpool`.
-- SQLite runs in WAL mode with `busy_timeout = 5000` and an indexed `created_at`.
-- Strict timeouts: 5 s weather, 6 s Overpass, 25 s Gemini.
+- Blocking Gemini and weather calls are offloaded with `run_in_threadpool`, and default service clients are cached and reused across requests.
+- `ContextService` reuses a connection-pooled `httpx.Client`, runs Photon OSM fallback queries concurrently via `ThreadPoolExecutor`, and caches weather/facility lookups with bounded LRU+TTL caches.
+- SQLite runs in WAL mode (`synchronous = NORMAL`, 8 MB cache, `busy_timeout = 5000`) with indexed `(created_at)` and `(status, urgency_suggestion)` plus dedicated `latitude`/`longitude` columns to avoid per-row JSON parsing on list queries.
+- Strict timeouts: 5 s weather/Photon, 6 s Overpass, 25 s Gemini.
 
 **Accessibility**
 - Skip-to-content link and semantic landmarks.

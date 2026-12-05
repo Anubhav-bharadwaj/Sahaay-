@@ -235,3 +235,52 @@ async def test_unknown_incident_returns_404(
 
     assert get_resp.status_code == 404
     assert patch_resp.status_code == 404
+
+
+def test_repository_migrates_legacy_db_without_coordinate_columns(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_file = tmp_path / "legacy.db"
+    payload = _sample_analysis_payload(
+        incident_type="flood",
+        suggestion="medium",
+        summary="Legacy saved incident.",
+    )
+    payload["location"]["latitude"] = 26.8381
+    payload["location"]["longitude"] = 80.9346
+
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE incidents (
+                id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                raw_text TEXT NOT NULL,
+                location_text TEXT,
+                incident_type TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                urgency_suggestion TEXT NOT NULL,
+                urgency_rationale TEXT NOT NULL,
+                verification_status TEXT NOT NULL,
+                status TEXT NOT NULL,
+                analysis_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO incidents VALUES (
+                'legacy-1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z',
+                'Flooding in Lucknow', 'Lucknow', 'flood', 'Legacy saved incident.',
+                'medium', 'Moderate impact', 'externally_checked', 'new', ?
+            )
+            """,
+            (json.dumps(payload),),
+        )
+
+    migrated_repo = IncidentRepository(db_path=db_file)
+    listed = migrated_repo.list_incidents()
+    assert listed.total == 1
+    assert listed.items[0].latitude == pytest.approx(26.8381)
+    assert listed.items[0].longitude == pytest.approx(80.9346)

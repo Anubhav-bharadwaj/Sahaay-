@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -137,6 +137,7 @@ export function IncidentsDashboard() {
     high_priority_suggestions: 0,
     awaiting_review: 0,
   };
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const items = data?.items ?? [];
 
   return (
@@ -392,7 +393,7 @@ export function IncidentsDashboard() {
               </thead>
               <tbody className="divide-y divide-white/10 text-sm">
                 {items.map((item) => {
-                  const isSelected = selectedIds.includes(item.id);
+                  const isSelected = selectedIdSet.has(item.id);
                   return (
                     <tr
                       key={item.id}
@@ -468,7 +469,7 @@ export function IncidentsDashboard() {
           {/* Mobile Stacked Cards */}
           <ul className="divide-y divide-white/10 md:hidden">
             {items.map((item) => {
-              const isSelected = selectedIds.includes(item.id);
+              const isSelected = selectedIdSet.has(item.id);
               return (
                 <li key={item.id} className="p-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -476,6 +477,7 @@ export function IncidentsDashboard() {
                       type="button"
                       role="checkbox"
                       aria-checked={isSelected}
+                      aria-label={`Select ${formatShortId(item.id)} for situation brief`}
                       onClick={() => toggleSelect(item.id)}
                       className="inline-flex items-center gap-2 font-mono text-xs text-zinc-400 cursor-pointer"
                     >

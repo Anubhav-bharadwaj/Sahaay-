@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import os
 import re
@@ -418,6 +419,13 @@ Return JSON with:
         )
 
 
+@lru_cache(maxsize=4)
+def _cached_gemini_service(api_key: str, model: str) -> GeminiService:
+    return GeminiService(api_key=api_key, model=model)
+
+
 def get_gemini_service() -> GeminiService:
-    """FastAPI dependency provider for GeminiService."""
-    return GeminiService()
+    """FastAPI dependency provider returning a cached GeminiService with pooled client."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    return _cached_gemini_service(api_key, model)

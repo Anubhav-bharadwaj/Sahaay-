@@ -5,18 +5,16 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
-  ImagePlus,
   Loader2,
   MapPin,
   RotateCcw,
   Send,
-  UploadCloud,
-  X,
 } from "lucide-react";
 import { ApiRequestError, analyzeIncident } from "@/lib/api";
 import { SAMPLE_SCENARIOS, findSampleScenario } from "@/lib/samples";
 import type { AnalyzeIncidentResponse, SampleScenario } from "@/lib/types";
 import { AnalysisPipelineVisualizer } from "@/components/analysis-pipeline-visualizer";
+import { ImageUploadDropzone } from "@/components/image-upload-dropzone";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -24,12 +22,6 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
 ]);
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 interface ReportFormProps {
   initialSampleKey?: string;
@@ -131,18 +123,6 @@ export function ReportForm({ initialSampleKey }: ReportFormProps) {
 
     setImageError(null);
     setSelectedImage(file);
-  }
-
-  function handleImageChange(event: React.ChangeEvent<HTMLInputElement>) {
-    validateAndSelectImage(event.target.files?.[0] ?? null);
-  }
-
-  function handleDrop(event: React.DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDragging(false);
-    if (isSubmitting) return;
-    const droppedFile = event.dataTransfer.files?.[0] ?? null;
-    validateAndSelectImage(droppedFile);
   }
 
   function handleRemoveImage() {
@@ -322,7 +302,12 @@ export function ReportForm({ initialSampleKey }: ReportFormProps) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          aria-busy={isSubmitting}
+          className="space-y-5"
+        >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
@@ -411,118 +396,17 @@ export function ReportForm({ initialSampleKey }: ReportFormProps) {
             </p>
           </div>
 
-          {/* Glowing dark drag-and-drop image upload zone */}
-          <div className="space-y-2">
-            <label
-              htmlFor="incident-image"
-              className="flex items-center gap-1.5 text-sm font-semibold text-white"
-            >
-              <ImagePlus className="w-4 h-4 text-[#94A3B8]" aria-hidden="true" />
-              Photo attachment (optional)
-            </label>
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!isSubmitting) setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              className={`rounded-xl border border-dashed p-5 transition-all space-y-3 ${
-                isDragging
-                  ? "border-orange-400 bg-orange-500/10 shadow-[0_0_24px_-6px_rgba(249,115,22,0.4)]"
-                  : "border-white/15 bg-[#07090E] hover:border-orange-500/40"
-              }`}
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-                    <UploadCloud
-                      className="w-5 h-5 text-orange-400"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      Drag and drop a photo here, or choose a file
-                    </p>
-                    <p className="font-mono text-xs text-[#94A3B8]">
-                      JPEG / PNG / WebP • Max 5 MB
-                    </p>
-                  </div>
-                </div>
-
-                <label
-                  htmlFor="incident-image"
-                  className="min-h-[40px] inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
-                >
-                  Choose image
-                </label>
-                <input
-                  ref={fileInputRef}
-                  id="incident-image"
-                  name="image"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                  disabled={isSubmitting}
-                  onChange={handleImageChange}
-                  aria-invalid={imageError ? "true" : "false"}
-                  aria-describedby={
-                    imageError ? "incident-image-error" : "incident-image-hint"
-                  }
-                  className="sr-only"
-                />
-              </div>
-
-              {selectedImage && previewUrl && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0E1118] border border-white/10 p-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={previewUrl}
-                      alt="Selected incident attachment preview"
-                      className="w-14 h-14 object-cover rounded-lg border border-white/15 shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">
-                        {selectedImage.name}
-                      </p>
-                      <p className="font-mono text-xs text-[#94A3B8]">
-                        {selectedImage.type} · {formatFileSize(selectedImage.size)}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    disabled={isSubmitting}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-300 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 cursor-pointer disabled:opacity-50"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    Remove image
-                  </button>
-                </div>
-              )}
-
-              {imageError ? (
-                <p
-                  id="incident-image-error"
-                  role="alert"
-                  className="text-sm font-medium text-rose-400"
-                >
-                  {imageError}
-                </p>
-              ) : (
-                <p id="incident-image-hint" className="text-xs text-[#64748B]">
-                  <strong className="text-zinc-400">
-                    Privacy &amp; verification:
-                  </strong>{" "}
-                  Uploaded images are analyzed in memory with your context and are
-                  not retained on disk. An image alone does not prove location or
-                  severity; avoid uploading faces or IDs.
-                </p>
-              )}
-            </div>
-          </div>
+          <ImageUploadDropzone
+            fileInputRef={fileInputRef}
+            selectedImage={selectedImage}
+            previewUrl={previewUrl}
+            imageError={imageError}
+            isDragging={isDragging}
+            disabled={isSubmitting}
+            onDragOver={setIsDragging}
+            onFileSelected={validateAndSelectImage}
+            onRemoveImage={handleRemoveImage}
+          />
 
           <div className="pt-4 flex flex-wrap items-center justify-between gap-4 border-t border-white/10">
             <button

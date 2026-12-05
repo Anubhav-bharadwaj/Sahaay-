@@ -37,10 +37,18 @@ export function AnalysisPipelineVisualizer({
   const [elapsedMs, setElapsedMs] = useState(0);
 
   useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      setElapsedMs(3200);
+      return;
+    }
+
     const start = Date.now();
     const interval = window.setInterval(() => {
       setElapsedMs(Date.now() - start);
-    }, 100);
+    }, 250);
     return () => window.clearInterval(interval);
   }, []);
 

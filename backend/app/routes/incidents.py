@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
-from app.db.repository import IncidentRepository, get_repository
+from app.db.repository import IncidentRepository, VerificationMetadata, get_repository
 from app.schemas.incident import (
     ActionItemRecord,
     AnalyzeIncidentResponse,
@@ -27,7 +25,11 @@ from app.schemas.incident import (
     VerificationStatus,
     WorkflowStatus,
 )
-from app.services.context_service import ContextService, get_context_service
+from app.services.context_service import (
+    ContextLookupResult,
+    ContextService,
+    get_context_service,
+)
 from app.services.gemini_service import (
     GeminiNotConfiguredError,
     GeminiService,
@@ -35,96 +37,31 @@ from app.services.gemini_service import (
     GeminiValidationError,
     get_gemini_service,
 )
+from app.services.upload_validation import MAX_IMAGE_BYTES, validate_optional_image
 
 MAX_REPORT_TEXT_LENGTH = 5000
 MIN_REPORT_TEXT_LENGTH = 10
 MAX_LOCATION_TEXT_LENGTH = 300
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
-
-ALLOWED_IMAGE_MIME_TYPES = {
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-}
-
-ALLOWED_IMAGE_EXTENSIONS = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-}
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
-def _sanitize_filename(raw_name: str | None) -> str:
-    base_name = Path(raw_name or "attachment").name
-    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", base_name).strip("._")
-    if not cleaned:
-        return "attachment"
-    return cleaned[:80]
-
-
-def _detect_image_mime_from_magic(data: bytes) -> str | None:
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
+def _build_verification_metadata(
+    context_result: ContextLookupResult,
+) -> VerificationMetadata | None:
+    if (
+        context_result.provider is not None
+        and context_result.retrieved_at is not None
+        and context_result.result_summary is not None
+    ):
+        return (
+            context_result.provider,
+            context_result.source_url,
+            context_result.retrieved_at,
+            context_result.result_summary,
+            context_result.verification_status,
+        )
     return None
-
-
-async def _validate_optional_image(
-    image: UploadFile | None,
-) -> tuple[bytes, str, str] | None:
-    """Validate optional uploaded image by extension, MIME type, size, and magic bytes."""
-    if image is None:
-        return None
-
-    raw_filename = (image.filename or "").strip()
-    raw_content_type = (image.content_type or "").strip().lower()
-
-    data = await image.read(MAX_IMAGE_BYTES + 1)
-    await image.close()
-
-    if not raw_filename and len(data) == 0:
-        return None
-
-    if len(data) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Uploaded image file is empty.",
-        )
-
-    if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="Uploaded image exceeds the 5 MB size limit.",
-        )
-
-    ext = Path(raw_filename).suffix.lower()
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unsupported image file type. Allowed formats: JPEG, PNG, and WebP.",
-        )
-
-    if raw_content_type and raw_content_type not in ALLOWED_IMAGE_MIME_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unsupported image MIME type. Allowed types: image/jpeg, image/png, image/webp.",
-        )
-
-    detected_mime = _detect_image_mime_from_magic(data)
-    if detected_mime is None or detected_mime != ALLOWED_IMAGE_EXTENSIONS[ext]:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Uploaded file contents do not match a valid JPEG, PNG, or WebP image.",
-        )
-
-    safe_name = _sanitize_filename(raw_filename)
-    return data, detected_mime, safe_name
 
 
 def _apply_context_lookup(
@@ -134,7 +71,6 @@ def _apply_context_lookup(
     context_service: ContextService,
 ):
     context_result = context_service.lookup_weather_context(location_for_lookup)
-    verification_metadata: tuple[str, str | None, str, str, VerificationStatus] | None = None
 
     if context_result.verification_status == VerificationStatus.externally_checked:
         updated_location = analysis.location.model_copy(
@@ -155,20 +91,7 @@ def _apply_context_lookup(
             update={"verification_status": VerificationStatus.unavailable}
         )
 
-    if (
-        context_result.provider is not None
-        and context_result.retrieved_at is not None
-        and context_result.result_summary is not None
-    ):
-        verification_metadata = (
-            context_result.provider,
-            context_result.source_url,
-            context_result.retrieved_at,
-            context_result.result_summary,
-            context_result.verification_status,
-        )
-
-    return analysis, verification_metadata
+    return analysis, _build_verification_metadata(context_result)
 
 
 def _raise_gemini_http_error(exc: Exception) -> None:
@@ -228,7 +151,7 @@ async def analyze_incident_endpoint(
             detail=f"Location text must be {MAX_LOCATION_TEXT_LENGTH} characters or fewer.",
         )
 
-    validated_image = await _validate_optional_image(image)
+    validated_image = await validate_optional_image(image)
     image_bytes: bytes | None = None
     image_mime_type: str | None = None
     evidence_metadata: tuple[str, str, str] | None = None
@@ -474,7 +397,7 @@ def update_incident_location_endpoint(
     lat: float | None = None
     lon: float | None = None
     ver_status: VerificationStatus | None = None
-    verification_metadata: tuple[str, str | None, str, str, VerificationStatus] | None = None
+    verification_metadata: VerificationMetadata | None = None
 
     if cleaned_loc:
         context_result = context_service.lookup_weather_context(cleaned_loc)
@@ -485,18 +408,7 @@ def update_incident_location_endpoint(
         elif context_result.verification_status == VerificationStatus.unavailable:
             ver_status = VerificationStatus.unavailable
 
-        if (
-            context_result.provider is not None
-            and context_result.retrieved_at is not None
-            and context_result.result_summary is not None
-        ):
-            verification_metadata = (
-                context_result.provider,
-                context_result.source_url,
-                context_result.retrieved_at,
-                context_result.result_summary,
-                context_result.verification_status,
-            )
+        verification_metadata = _build_verification_metadata(context_result)
 
     try:
         updated = repository.update_location_confirmation(

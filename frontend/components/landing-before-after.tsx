@@ -13,103 +13,11 @@ import {
   Trees,
   Waves,
 } from "lucide-react";
-
-type TraceFocus = "all" | "facts" | "inference" | "gaps";
-
-interface HighlightedSegment {
-  text: string;
-  category: "plain" | "facts" | "inference" | "gaps";
-}
-
-interface ComparisonScenario {
-  key: "flood" | "branch";
-  label: string;
-  segments: HighlightedSegment[];
-  rawLocation: string;
-  rawProblems: string[];
-  urgencyLabel: string;
-  reportedFacts: string[];
-  inferredObservations: { text: string; confidence: string }[];
-  missingInfo: string[];
-  nextSteps: string[];
-  verificationNote: string;
-}
-
-const COMPARISON_SCENARIOS: ComparisonScenario[] = [
-  {
-    key: "flood",
-    label: "Flood Near Main Market",
-    segments: [
-      { text: "There is severe flooding near our residential area. ", category: "facts" },
-      { text: "Water has entered some houses. ", category: "facts" },
-      { text: "A road towards the main market is blocked. ", category: "inference" },
-      { text: "A resident says an elderly neighbour may need help. ", category: "facts" },
-      { text: "We are near the main market, but the exact street is not known.", category: "gaps" },
-    ],
-    rawLocation: "Near the main market",
-    rawProblems: [
-      "Firsthand facts & uncertain hearsay mixed in one block",
-      "Vague locality prevents accurate GPS pin placement",
-      "Vulnerable elderly resident detail buried in prose",
-    ],
-    urgencyLabel: "AI Priority: High (suggested, non-official)",
-    reportedFacts: [
-      "Severe flooding near residential area; water entered some houses",
-      "Road towards the main market reported blocked",
-      "Resident reports an elderly neighbour may need help",
-    ],
-    inferredObservations: [
-      {
-        text: "Adjacent access routes near the market may also be obstructed",
-        confidence: "Low confidence",
-      },
-    ],
-    missingInfo: [
-      "Exact street name, ward, or house landmark",
-      "Confirmation of whether the elderly neighbour is safe or stranded",
-    ],
-    nextSteps: [
-      "Confirm exact street/landmark before routing volunteers",
-      "Check on elderly neighbour only if safe; dial 112 if trapped",
-    ],
-    verificationNote: "Not checked — vague locality stays unmapped until refined",
-  },
-  {
-    key: "branch",
-    label: "Fallen Branch on Road",
-    segments: [
-      { text: "A large branch has fallen across the road after heavy rain. ", category: "facts" },
-      { text: "Vehicles are slowing down and one lane appears blocked. ", category: "inference" },
-      { text: "This is near the community centre.", category: "gaps" },
-    ],
-    rawLocation: "Near the community centre",
-    rawProblems: [
-      "No mention of overhead power cables or injuries",
-      "Casual landmark cannot be safely geocoded",
-      "Unclear road clearance priority for responders",
-    ],
-    urgencyLabel: "AI Priority: Medium (suggested, non-official)",
-    reportedFacts: [
-      "Large tree branch fallen across the road after heavy rain",
-      "Vehicles are slowing down near the blocked lane",
-    ],
-    inferredObservations: [
-      {
-        text: "Traffic bottleneck likely around the community centre approach",
-        confidence: "Medium confidence",
-      },
-    ],
-    missingInfo: [
-      "Whether any power lines are entangled in the branch",
-      "Whether anyone was injured or any vehicle damaged",
-    ],
-    nextSteps: [
-      "Keep clear if downed electrical wires are suspected",
-      "Confirm nearest cross-street and notify municipal road crew",
-    ],
-    verificationNote: "Not checked — prompts follow-up for cross-street coordinates",
-  },
-];
+import {
+  COMPARISON_SCENARIOS,
+  type HighlightedSegment,
+  type TraceFocus,
+} from "@/lib/comparison-data";
 
 const SEGMENT_STYLES: Record<HighlightedSegment["category"], string> = {
   plain: "text-zinc-200",
@@ -146,7 +54,6 @@ export function LandingBeforeAfter() {
           </span>
         </div>
 
-        {/* Highlighted Raw Quote */}
         <blockquote className="rounded-xl bg-[#07090E] border border-white/10 p-4 text-sm sm:text-base leading-relaxed space-x-1">
           <span className="text-zinc-500">&ldquo;</span>
           {scenario.segments.map((seg, index) => {
@@ -169,7 +76,6 @@ export function LandingBeforeAfter() {
           <span className="text-zinc-500">&rdquo;</span>
         </blockquote>
 
-        {/* Legend for highlighted spans */}
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
           <span className="inline-flex items-center gap-1.5 text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded">
             <span className="w-1.5 h-1.5 rounded-full bg-sky-400" aria-hidden="true" />
@@ -228,6 +134,7 @@ export function LandingBeforeAfter() {
         <div className="space-y-2.5">
           <button
             type="button"
+            aria-pressed={traceFocus === "facts"}
             onClick={() =>
               setTraceFocus((prev) => (prev === "facts" ? "all" : "facts"))
             }
@@ -256,6 +163,7 @@ export function LandingBeforeAfter() {
 
           <button
             type="button"
+            aria-pressed={traceFocus === "inference"}
             onClick={() =>
               setTraceFocus((prev) =>
                 prev === "inference" ? "all" : "inference"
@@ -287,6 +195,7 @@ export function LandingBeforeAfter() {
 
           <button
             type="button"
+            aria-pressed={traceFocus === "gaps"}
             onClick={() =>
               setTraceFocus((prev) => (prev === "gaps" ? "all" : "gaps"))
             }
@@ -333,7 +242,6 @@ export function LandingBeforeAfter() {
       aria-labelledby="before-after-heading"
       className="space-y-7"
     >
-      {/* Header & Controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="space-y-2 max-w-2xl">
           <span className="block font-mono text-xs uppercase tracking-[0.16em] text-orange-400">
@@ -352,7 +260,6 @@ export function LandingBeforeAfter() {
           </p>
         </div>
 
-        {/* Scenario + View Mode Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
@@ -361,6 +268,7 @@ export function LandingBeforeAfter() {
           >
             <button
               type="button"
+              aria-pressed={scenarioKey === "flood"}
               onClick={() => {
                 setScenarioKey("flood");
                 setTraceFocus("all");
@@ -376,6 +284,7 @@ export function LandingBeforeAfter() {
             </button>
             <button
               type="button"
+              aria-pressed={scenarioKey === "branch"}
               onClick={() => {
                 setScenarioKey("branch");
                 setTraceFocus("all");
@@ -398,6 +307,7 @@ export function LandingBeforeAfter() {
           >
             <button
               type="button"
+              aria-pressed={viewMode === "side-by-side"}
               onClick={() => setViewMode("side-by-side")}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === "side-by-side"
@@ -410,6 +320,7 @@ export function LandingBeforeAfter() {
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === "focused"}
               onClick={() => setViewMode("focused")}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === "focused"
@@ -424,7 +335,6 @@ export function LandingBeforeAfter() {
         </div>
       </div>
 
-      {/* Trace Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0E1118] border border-white/10 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-orange-300">
@@ -442,6 +352,7 @@ export function LandingBeforeAfter() {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={traceFocus === tab.id}
               onClick={() => setTraceFocus(tab.id)}
               className={`font-mono text-xs px-3 py-1 rounded-full border transition-colors cursor-pointer ${
                 traceFocus === tab.id
@@ -463,7 +374,6 @@ export function LandingBeforeAfter() {
         </Link>
       </div>
 
-      {/* Comparison Content — Full Readability Guaranteed */}
       {viewMode === "side-by-side" ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
           <div>{BeforeCard}</div>

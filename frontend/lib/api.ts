@@ -20,6 +20,7 @@ export interface HealthResponse {
   status: string;
 }
 
+/** Error raised for non-OK API responses, network failures, or invalid response payloads. */
 export class ApiRequestError extends Error {
   readonly status: number | null;
   readonly isNetworkError: boolean;
@@ -93,7 +94,11 @@ function extractErrorMessage(body: unknown, fallback: string): string {
     }
     if (Array.isArray(body.detail) && body.detail.length > 0) {
       const first = body.detail[0];
-      if (isRecord(first) && typeof first.msg === "string" && first.msg.trim().length > 0) {
+      if (
+        isRecord(first) &&
+        typeof first.msg === "string" &&
+        first.msg.trim().length > 0
+      ) {
         return first.msg;
       }
     }
@@ -112,41 +117,78 @@ async function parseJsonSafe(response: Response): Promise<unknown> {
   }
 }
 
-async function requestFetch(
-  input: string,
-  init: RequestInit,
-  networkErrorMsg: string
-): Promise<Response> {
+interface RequestJsonOptions<T> {
+  path: string;
+  init?: RequestInit;
+  validate: (body: unknown) => body is T;
+  fallbackError: (status: number) => string;
+  invalidShapeMessage: string;
+  networkErrorMessage?: string;
+}
+
+/** Shared fetch, JSON parse, status error mapping, and runtime shape validation helper. */
+async function requestJson<T>({
+  path,
+  init,
+  validate,
+  fallbackError,
+  invalidShapeMessage,
+  networkErrorMessage,
+}: RequestJsonOptions<T>): Promise<T> {
+  const networkMsg =
+    networkErrorMessage ?? `Could not reach the SAHAAY backend at ${API_BASE_URL}.`;
+
+  let response: Response;
   try {
-    return await fetch(input, init);
+    response = await fetch(`${API_BASE_URL}${path}`, init);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw err;
     }
-    throw new ApiRequestError(networkErrorMsg, { isNetworkError: true });
+    throw new ApiRequestError(networkMsg, { isNetworkError: true });
   }
+
+  const parsedBody = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new ApiRequestError(
+      extractErrorMessage(parsedBody, fallbackError(response.status)),
+      { status: response.status }
+    );
+  }
+
+  if (!validate(parsedBody)) {
+    throw new ApiRequestError(invalidShapeMessage);
+  }
+  return parsedBody;
 }
 
+function jsonRequestInit(
+  method: "POST" | "PATCH",
+  body: unknown,
+  signal?: AbortSignal
+): RequestInit {
+  return {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(body),
+    signal,
+  };
+}
+
+/** Probe `/health` to verify backend availability. */
 export async function fetchApiHealth(
   signal?: AbortSignal
 ): Promise<HealthResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/health`,
-    { method: "GET", headers: { Accept: "application/json" }, signal },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  if (!response.ok) {
-    throw new ApiRequestError(`Health check failed (${response.status})`, {
-      status: response.status,
-    });
-  }
-
-  const data: unknown = await response.json();
-  if (!isHealthResponse(data)) {
-    throw new ApiRequestError("Unexpected health check response shape.");
-  }
-  return data;
+  return requestJson({
+    path: "/health",
+    init: { method: "GET", headers: { Accept: "application/json" }, signal },
+    validate: isHealthResponse,
+    fallbackError: (status) => `Health check failed (${status})`,
+    invalidShapeMessage: "Unexpected health check response shape.",
+  });
 }
 
 export interface AnalyzeIncidentPayload {
@@ -155,6 +197,7 @@ export interface AnalyzeIncidentPayload {
   image?: File | null;
 }
 
+/** Submit plain-language incident text (and optional photo) to Gemini analysis. */
 export async function analyzeIncident(
   payload: AnalyzeIncidentPayload,
   signal?: AbortSignal
@@ -169,34 +212,19 @@ export async function analyzeIncident(
     formData.append("image", payload.image);
   }
 
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/analyze`,
-    {
+  return requestJson({
+    path: "/api/incidents/analyze",
+    init: {
       method: "POST",
       headers: { Accept: "application/json" },
       body: formData,
       signal,
     },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}. Please ensure the API server is running and try again.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Analysis request failed with status ${response.status}.`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isAnalyzeIncidentResponse(parsedBody)) {
-    throw new ApiRequestError(
-      "The backend returned an unexpected response structure."
-    );
-  }
-  return parsedBody;
+    validate: isAnalyzeIncidentResponse,
+    fallbackError: (status) => `Analysis request failed with status ${status}.`,
+    invalidShapeMessage: "The backend returned an unexpected response structure.",
+    networkErrorMessage: `Could not reach the SAHAAY backend at ${API_BASE_URL}. Please ensure the API server is running and try again.`,
+  });
 }
 
 export interface ListIncidentsOptions {
@@ -209,6 +237,7 @@ export interface ListIncidentsOptions {
   q?: string;
 }
 
+/** Fetch filtered paginated incident summaries and stored KPI totals. */
 export async function listIncidents(
   options?: ListIncidentsOptions,
   signal?: AbortSignal
@@ -224,310 +253,162 @@ export async function listIncidents(
   if (options?.status) params.set("status", options.status);
   if (options?.q?.trim()) params.set("q", options.q.trim());
 
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents?${params.toString()}`,
-    {
+  return requestJson({
+    path: `/api/incidents?${params.toString()}`,
+    init: {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
       signal,
     },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to load incident history (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isIncidentListResponse(parsedBody)) {
-    throw new ApiRequestError("Unexpected incident list response structure.");
-  }
-  return parsedBody;
+    validate: isIncidentListResponse,
+    fallbackError: (status) => `Failed to load incident history (${status}).`,
+    invalidShapeMessage: "Unexpected incident list response structure.",
+  });
 }
 
+/** Fetch a single incident dossier by ID. */
 export async function getIncident(
   incidentId: string,
   signal?: AbortSignal
 ): Promise<IncidentDetailResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}`,
-    {
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}`,
+    init: {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
       signal,
     },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    const fallback =
-      response.status === 404
+    validate: isIncidentDetailResponse,
+    fallbackError: (status) =>
+      status === 404
         ? "Incident report not found."
-        : `Failed to load incident (${response.status}).`;
-    throw new ApiRequestError(extractErrorMessage(parsedBody, fallback), {
-      status: response.status,
-    });
-  }
-
-  if (!isIncidentDetailResponse(parsedBody)) {
-    throw new ApiRequestError("Unexpected incident detail response structure.");
-  }
-  return parsedBody;
+        : `Failed to load incident (${status}).`,
+    invalidShapeMessage: "Unexpected incident detail response structure.",
+  });
 }
 
+/** Update demo workflow status (`new` -> `under_review` -> `action_noted` -> `resolved`). */
 export async function updateIncidentStatus(
   incidentId: string,
   status: WorkflowStatus,
   signal?: AbortSignal
 ): Promise<IncidentDetailResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/status`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({ status }),
-      signal,
-    },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to update status (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isIncidentDetailResponse(parsedBody)) {
-    throw new ApiRequestError("Unexpected incident detail response structure.");
-  }
-  return parsedBody;
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}/status`,
+    init: jsonRequestInit("PATCH", { status }, signal),
+    validate: isIncidentDetailResponse,
+    fallbackError: (code) => `Failed to update status (${code}).`,
+    invalidShapeMessage: "Unexpected incident detail response structure.",
+  });
 }
 
+/** Refine location text and confirmation flag, triggering external geocoding when specific. */
 export async function updateIncidentLocation(
   incidentId: string,
   payload: { location_text?: string | null; confirmed: boolean },
   signal?: AbortSignal
 ): Promise<IncidentDetailResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/location`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
-      signal,
-    },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to update location (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isIncidentDetailResponse(parsedBody)) {
-    throw new ApiRequestError("Unexpected incident detail response structure.");
-  }
-  return parsedBody;
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}/location`,
+    init: jsonRequestInit("PATCH", payload, signal),
+    validate: isIncidentDetailResponse,
+    fallbackError: (code) => `Failed to update location (${code}).`,
+    invalidShapeMessage: "Unexpected incident detail response structure.",
+  });
 }
 
+/** Toggle completion status of an incident action checklist item. */
 export async function updateActionItemStatus(
   incidentId: string,
   actionId: string,
   status: "pending" | "completed",
   signal?: AbortSignal
 ): Promise<ActionItemRecord> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/actions/${encodeURIComponent(actionId)}`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({ status }),
-      signal,
-    },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to update checklist item (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isRecord(parsedBody) || typeof parsedBody.id !== "string") {
-    throw new ApiRequestError("Unexpected action item response structure.");
-  }
-  return parsedBody as unknown as ActionItemRecord;
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}/actions/${encodeURIComponent(actionId)}`,
+    init: jsonRequestInit("PATCH", { status }, signal),
+    validate: (body): body is ActionItemRecord =>
+      isRecord(body) && typeof body.id === "string",
+    fallbackError: (code) => `Failed to update checklist item (${code}).`,
+    invalidShapeMessage: "Unexpected action item response structure.",
+  });
 }
 
+/** Submit follow-up field details to produce a new analysis revision. */
 export async function submitFollowUp(
   incidentId: string,
   payload: { followup_text: string; location_text?: string },
   signal?: AbortSignal
 ): Promise<IncidentDetailResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/followup`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
-      signal,
-    },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Follow-up analysis failed (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isIncidentDetailResponse(parsedBody)) {
-    throw new ApiRequestError("Unexpected incident detail response structure.");
-  }
-  return parsedBody;
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}/followup`,
+    init: jsonRequestInit("POST", payload, signal),
+    validate: isIncidentDetailResponse,
+    fallbackError: (code) => `Follow-up analysis failed (${code}).`,
+    invalidShapeMessage: "Unexpected incident detail response structure.",
+  });
 }
 
+/** Fetch real nearby OpenStreetMap emergency facilities for a geocoded incident. */
 export async function fetchNearbyFacilities(
   incidentId: string,
   signal?: AbortSignal
 ): Promise<NearbyFacilitiesResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/nearby`,
-    {
+  return requestJson({
+    path: `/api/incidents/${encodeURIComponent(incidentId)}/nearby`,
+    init: {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
       signal,
     },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to query nearby facilities (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isRecord(parsedBody) || !Array.isArray(parsedBody.facilities)) {
-    throw new ApiRequestError("Unexpected nearby facilities response structure.");
-  }
-  return parsedBody as unknown as NearbyFacilitiesResponse;
+    validate: (body): body is NearbyFacilitiesResponse =>
+      isRecord(body) && Array.isArray(body.facilities),
+    fallbackError: (code) => `Failed to query nearby facilities (${code}).`,
+    invalidShapeMessage: "Unexpected nearby facilities response structure.",
+  });
 }
 
+/** Synthesize 2–10 saved incidents into a cautious multi-incident coordinator brief. */
 export async function synthesizeSituationBrief(
   incidentIds: string[],
   signal?: AbortSignal
 ): Promise<SituationBriefResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/incidents/brief`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({ incident_ids: incidentIds }),
-      signal,
-    },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Situation brief generation failed (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isRecord(parsedBody) || !isRecord(parsedBody.brief)) {
-    throw new ApiRequestError("Unexpected situation brief response structure.");
-  }
-  return parsedBody as unknown as SituationBriefResponse;
+  return requestJson({
+    path: "/api/incidents/brief",
+    init: jsonRequestInit("POST", { incident_ids: incidentIds }, signal),
+    validate: (body): body is SituationBriefResponse =>
+      isRecord(body) && isRecord(body.brief),
+    fallbackError: (code) => `Situation brief generation failed (${code}).`,
+    invalidShapeMessage: "Unexpected situation brief response structure.",
+  });
 }
 
+/** Query `/api/system/status` for non-secret integration readiness. */
 export async function fetchSystemStatus(
   signal?: AbortSignal
 ): Promise<SystemStatusResponse> {
-  const response = await requestFetch(
-    `${API_BASE_URL}/api/system/status`,
-    {
+  return requestJson({
+    path: "/api/system/status",
+    init: {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store",
       signal,
     },
-    `Could not reach the SAHAAY backend at ${API_BASE_URL}.`
-  );
-
-  const parsedBody = await parseJsonSafe(response);
-  if (!response.ok) {
-    throw new ApiRequestError(
-      extractErrorMessage(
-        parsedBody,
-        `Failed to fetch system status (${response.status}).`
-      ),
-      { status: response.status }
-    );
-  }
-
-  if (!isRecord(parsedBody) || typeof parsedBody.gemini_configured !== "boolean") {
-    throw new ApiRequestError("Unexpected system status response structure.");
-  }
-  return parsedBody as unknown as SystemStatusResponse;
+    validate: (body): body is SystemStatusResponse =>
+      isRecord(body) && typeof body.gemini_configured === "boolean",
+    fallbackError: (code) => `Failed to fetch system status (${code}).`,
+    invalidShapeMessage: "Unexpected system status response structure.",
+  });
 }
 
-export function formatIncidentBriefMarkdown(incident: IncidentDetailResponse): string {
+/** Format an incident dossier as a copyable Markdown handoff brief. */
+export function formatIncidentBriefMarkdown(
+  incident: IncidentDetailResponse
+): string {
   const { analysis } = incident;
   const lines: string[] = [
     `# SAHAAY AI Incident Handoff Brief (INC-${incident.id.slice(0, 8).toUpperCase()})`,
@@ -547,7 +428,9 @@ export function formatIncidentBriefMarkdown(incident: IncidentDetailResponse): s
     "",
     `## AI Interpretations (Inferred, Not Verified)`,
     ...(analysis.inferred_observations.length > 0
-      ? analysis.inferred_observations.map((o) => `- [${o.confidence}] ${o.observation}`)
+      ? analysis.inferred_observations.map(
+          (o) => `- [${o.confidence}] ${o.observation}`
+        )
       : ["- None"]),
     "",
     `## Missing Information`,

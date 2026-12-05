@@ -4,7 +4,13 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { formatIncidentBriefMarkdown } from "../lib/api.ts";
+import {
+  ApiRequestError,
+  fetchApiHealth,
+  formatIncidentBriefMarkdown,
+  getIncident,
+} from "../lib/api.ts";
+import { COMPARISON_SCENARIOS } from "../lib/comparison-data.ts";
 import { SAMPLE_SCENARIOS, findSampleScenario } from "../lib/samples.ts";
 import type { IncidentDetailResponse } from "../lib/types.ts";
 
@@ -19,6 +25,16 @@ test("sample scenarios provide flood and branch demo presets", () => {
   assert.ok(branch && branch.text.includes("community centre"));
   assert.equal(findSampleScenario("unknown-key"), undefined);
   assert.equal(findSampleScenario(undefined), undefined);
+});
+
+test("comparison scenarios include flood and branch provenance segments", () => {
+  assert.equal(COMPARISON_SCENARIOS.length, 2);
+  for (const item of COMPARISON_SCENARIOS) {
+    assert.ok(item.segments.length >= 3);
+    assert.ok(item.reportedFacts.length >= 1);
+    assert.ok(item.inferredObservations.length >= 1);
+    assert.ok(item.missingInfo.length >= 1);
+  }
 });
 
 test("formatIncidentBriefMarkdown separates reported facts, inferences, and safety notice", () => {
@@ -77,6 +93,43 @@ test("formatIncidentBriefMarkdown separates reported facts, inferences, and safe
   assert.ok(md.includes("- [low] Road lanes may be slow."));
   assert.ok(md.includes("(Unconfirmed)"));
   assert.ok(md.includes(`> ${sampleIncident.analysis.safety_notice}`));
+});
+
+test("requestJson handles valid responses, HTTP 404 details, and network failures", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ status: "ok" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
+  const health = await fetchApiHealth();
+  assert.equal(health.status, "ok");
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ detail: "Incident report not found." }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
+  await assert.rejects(
+    () => getIncident("missing-id"),
+    (err: unknown) =>
+      err instanceof ApiRequestError &&
+      err.status === 404 &&
+      err.message === "Incident report not found."
+  );
+
+  globalThis.fetch = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  await assert.rejects(
+    () => fetchApiHealth(),
+    (err: unknown) =>
+      err instanceof ApiRequestError && err.isNetworkError === true
+  );
 });
 
 test("frontend source files contain zero backend secret keys or unsafe DOM sinks", () => {

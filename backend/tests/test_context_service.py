@@ -310,3 +310,46 @@ async def test_location_confirmation_endpoint_updates_and_handles_404(
     assert updated["analysis"]["location"]["reported_text"] == "Gandhi Main Market, Pune"
     assert updated["analysis"]["location"]["confirmed"] is True
     assert missing_resp.status_code == 404
+
+
+def test_context_service_caches_weather_and_facilities_within_ttl() -> None:
+    def _http_handler(*, url: str, params: dict[str, Any], timeout: float) -> _FakeHttpResponse:
+        if url == OPENWEATHER_GEO_URL:
+            return _FakeHttpResponse(
+                200,
+                [{"name": "Lucknow", "state": "UP", "country": "IN", "lat": 26.8381, "lon": 80.9346}],
+            )
+        if url == OPENWEATHER_WEATHER_URL:
+            return _FakeHttpResponse(
+                200,
+                {"weather": [{"description": "clear sky"}], "main": {"temp": 22.0, "humidity": 55}, "wind": {"speed": 2.0}},
+            )
+        if "overpass" in url:
+            return _FakeHttpResponse(
+                200,
+                {
+                    "elements": [
+                        {
+                            "lat": 26.854,
+                            "lon": 80.928,
+                            "tags": {"amenity": "hospital", "name": "Balrampur Hospital"},
+                        }
+                    ]
+                },
+            )
+        raise AssertionError(f"Unexpected URL {url}")
+
+    fake_http = _FakeHttpClient(_http_handler)
+    svc = ContextService(weather_api_key="weather-key", http_client=fake_http)
+
+    first_w = svc.lookup_weather_context("Lucknow, India")
+    second_w = svc.lookup_weather_context("  lucknow, india ")
+    assert first_w.verification_status == VerificationStatus.externally_checked
+    assert second_w == first_w
+    assert len(fake_http.calls) == 2
+
+    status1, facs1 = svc.lookup_nearby_facilities(latitude=26.8381, longitude=80.9346)
+    status2, facs2 = svc.lookup_nearby_facilities(latitude=26.8381, longitude=80.9346)
+    assert status1 == "ok" and status2 == "ok"
+    assert len(facs1) == 1 and facs1 == facs2
+    assert len(fake_http.calls) == 3
