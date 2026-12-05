@@ -16,6 +16,7 @@ from app.services.context_service import (
     OPENWEATHER_GEO_URL,
     OPENWEATHER_WEATHER_URL,
     OVERPASS_API_URL,
+    PHOTON_OSM_URL,
     ContextService,
     get_context_service,
 )
@@ -333,3 +334,40 @@ async def test_system_status_endpoint_never_leaks_secrets(monkeypatch: pytest.Mo
     assert body["weather_configured"] is True
     assert secret_val not in resp.text
     assert "owm-secret-999" not in resp.text
+
+
+def test_nearby_facilities_falls_back_to_photon_when_overpass_unavailable() -> None:
+    def _http_handler(*, url: str, params: dict[str, Any], timeout: float) -> _FakeHttpResponse:
+        if url == OVERPASS_API_URL:
+            raise httpx.ReadTimeout("Overpass busy")
+        if url == PHOTON_OSM_URL:
+            if params.get("osm_tag") == "amenity:hospital":
+                return _FakeHttpResponse(
+                    200,
+                    {
+                        "features": [
+                            {
+                                "geometry": {"coordinates": [80.928, 26.854]},
+                                "properties": {
+                                    "name": "Balrampur Hospital",
+                                    "street": "Kaiserbagh",
+                                    "city": "Lucknow",
+                                },
+                            },
+                            {
+                                "geometry": {"coordinates": [82.0, 28.0]},  # too far (>5km)
+                                "properties": {"name": "Distant Hospital"},
+                            },
+                        ]
+                    },
+                )
+            return _FakeHttpResponse(200, {"features": []})
+        raise AssertionError(f"Unexpected URL {url}")
+
+    svc = ContextService(http_client=_FakeHttpClient(_http_handler))
+    status_val, facilities = svc.lookup_nearby_facilities(latitude=26.8381, longitude=80.9346)
+    assert status_val == "ok"
+    assert len(facilities) == 1
+    assert facilities[0].name == "Balrampur Hospital"
+    assert facilities[0].category == "hospital"
+    assert facilities[0].distance_km is not None and facilities[0].distance_km < 5.0
